@@ -1,4 +1,7 @@
+from pathlib import Path
 import unittest
+
+import cv2
 import numpy as np
 import torch
 
@@ -6,6 +9,7 @@ from evaluate import budget, threshold
 from model import Decision
 from packed import folded, pack, unpack
 from prepare import overlaps
+from train import predict
 
 
 class Trials(unittest.TestCase):
@@ -41,7 +45,34 @@ class Trials(unittest.TestCase):
         with self.assertRaises(ValueError):
             unpack(blob[:-1])
 
+    def test_shipped_models(self):
+        samples = ["examples/portrait.jpg", "examples/workbench.jpg"]
+        images = np.stack(
+            [
+                cv2.resize(
+                    cv2.imread(path, cv2.IMREAD_GRAYSCALE),
+                    (64, 64),
+                    interpolation=cv2.INTER_AREA,
+                )
+                for path in samples
+            ]
+        )
+        for family, size in [("base", 6977), ("nano", 1161), ("subk", 965)]:
+            for seed in (17, 29, 43):
+                path = Path(f"models/{family}-q1-{seed}.idm")
+                with self.subTest(model=path.name):
+                    blob = path.read_bytes()
+                    self.assertEqual(len(blob), size)
+                    net, cutoff = unpack(blob)
+                    scores = predict(net, torch.from_numpy(images)[:, None])
+                    self.assertEqual((scores > cutoff).tolist(), [True, False])
+
     def test_splits(self):
+        if not any(
+            Path(f"data/{name}.npz").exists()
+            for name in ("train", "dev", "test", "scene", "coco")
+        ):
+            self.skipTest("Run python prepare.py to check the dataset splits")
         parts = {}
         for name in ["train", "dev", "test", "scene", "coco"]:
             with np.load(f"data/{name}.npz") as data:

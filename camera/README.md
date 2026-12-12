@@ -1,6 +1,8 @@
 # ESP32-S3 camera monitor
 
-The board captures a 320×240 JPEG, decodes it, area-averages it to 64×64 grayscale and evaluates [base-q1-17](base.idm). The ESP32-S3 returns the original JPEG together with its own decision, logit, threshold and inference time. The Python relay serves only the loopback interface and needs no ML dependencies. The browser displays a sigmoid score, which is not a calibrated probability. Inference timing excludes image preparation and serial transmission.
+**Hardware status.** The firmware compiles and the classifier passes host parity tests. Serial communication blocked installation. Live capture and on-board inference remain unverified.
+
+The firmware is designed to capture a 320×240 JPEG, decode it, area-average it to 64×64 grayscale and evaluate [base-q1-17](base.idm). The response format pairs the original JPEG with the board’s decision, logit, threshold and inference time. The Python relay serves only the loopback interface and needs no ML dependencies. The browser displays a sigmoid score, which is not a calibrated probability. Inference timing excludes image preparation and serial transmission.
 
 ## Run
 
@@ -15,7 +17,7 @@ Open [the monitor](http://127.0.0.1:8765/). Pause freezes the last displayed ima
 
 ## Build and test
 
-This build targets the ESP32-S3 N16R8 with the camera wiring from the local `Electronics/s3cam-test` project. The original ESP32-CAM needs different settings and pin assignments. Build using PlatformIO Core 6.1.19. The validation commands also need the project Python dependencies and prepared test crops.
+This build targets the ESP32-S3 N16R8 with the [camera pin assignments in setupCamera](src/main.cpp). The original ESP32-CAM needs different settings and pin assignments. Build using PlatformIO Core 6.1.19. The validation commands also need the project Python dependencies and prepared test crops.
 
 ```sh
 pio run -d camera
@@ -41,10 +43,10 @@ From the repository root, install `esptool==5.3.1` and build the firmware above.
 
 The optional `python camera/install.py --write` command will **replace the factory application**. It verifies a local backup of the first 512 KiB against the device, checks for a factory app at 0x10000 and limits the replacement to the backed-up region. The backup includes device data and stays in the ignored `runs/board-*/` folder. If verification fails, inspect the connection and backup before retrying. Other partition layouts are unsupported.
 
-For the current local session, stop the transient background relay before using another serial tool with `systemctl --user stop idm-camera`. Restart the monitor with the foreground command above. The installer is experimental. See [the journal](../JOURNAL.md) for the serial issues encountered during bring-up.
+The installer is experimental. See [the journal](../JOURNAL.md) for the serial issues encountered during bring-up.
 
 ## Earlier camera firmware
 
-The monitor can also display the USB JPEGs produced by the local `Electronics/s3cam-test` project. After a timeout, the next request switches between 115200 and 921600 baud. A successful connection keeps its baud rate. The earlier firmware sends a length-prefixed JPEG without a classifier result. In that mode the page displays **Original firmware · Video only** and clears all model fields. The frame number then counts frames received by the relay.
+The monitor can also display the USB JPEGs from earlier firmware that responds to `c` with a `<<JPEG n>>` line followed by `n` JPEG bytes. After a timeout, the next request switches between 115200 and 921600 baud. A successful connection keeps its baud rate. The earlier firmware sends a length-prefixed JPEG without a classifier result. In that mode the page displays **Original firmware · Video only** and clears all model fields. The frame number then counts frames received by the relay.
 
 The Arduino Wi-Fi CameraWebServer sketch uses a separate HTTP interface. It does not use either USB frame protocol.

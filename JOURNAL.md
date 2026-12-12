@@ -6,7 +6,7 @@ Keep this log in chronological order. For each experiment, record the question, 
 
 **Question.** Can the local GPU run a reproducible comparison of tiny binary face-presence heads?
 
-The RTX 3080 completed a synchronized PyTorch CUDA convolution, backward pass and SGD update. The machine reported about 6 GB free after the check. Inkling was left alone. Training used PyTorch 2.8.0+cu128 on driver 580.196.07. The base sweep peaked at 444,435,456 bytes allocated by PyTorch. This measures training allocation on the workstation. Board RAM and latency are unknown.
+The RTX 3080 completed a synchronized PyTorch CUDA convolution, backward pass and SGD update. The machine reported about 6 GB free after the check. Training used PyTorch 2.8.0+cu128 on driver 580.196.07. The base sweep peaked at 444,435,456 bytes allocated by PyTorch. This measures training allocation on the workstation. Board RAM and latency are unknown.
 
 Ran `./download.sh` to verify all five archives against [SHA-256 hashes](checksums.sha256). Ran `python prepare.py wider` and `python prepare.py coco`. The archives and arrays live under ignored `data/`.
 
@@ -86,11 +86,11 @@ Folded batch normalization into each convolution and rounded each output channel
 
 **Question.** Can the same packed base-q1-17 model classify the JPEG shown in a browser while running on the connected camera board?
 
-Found the prior camera project at `~/Projects/Electronics/s3cam-test`. The board responded as an ESP32-S3 revision 0.2 with 8 MB embedded PSRAM and 16 MB flash through a CH340 USB base. Used its camera pin assignments. Built a standalone C++ reader and inference implementation with static buffers. The embedded model remains INT8 in flash and runs in FP32.
+The board responded as an ESP32-S3 revision 0.2 with 8 MB embedded PSRAM and 16 MB flash through a CH340 USB base. Camera pin assignments came from the earlier serial capture project. Built a standalone C++ reader and inference implementation with static buffers. The embedded model remains INT8 in flash and runs in FP32.
 
 **Host controls.** `python camera/verify.py` compared all 5,558 held-out crops. Maximum absolute logit error was 0.00000954, with zero label changes. `pio run -d camera` reported 105,392 bytes of static RAM and 346,237 bytes of program space. That includes the firmware and excludes runtime allocations such as camera frame buffers.
 
-A temporary serial emulator supplied synthetic numbered test frames to the loopback relay. Chrome displayed both labels, froze and resumed the frame counter, cleared stale results on disconnect, and recovered. No horizontal overflow at 320, 390, 768, 1024 or 1440 pixels. This is a software test. The separate landing-page design checker flagged 21 issues around hero sections, calls to action, spacing and page structure. The monitor has a single functional view.
+A temporary serial emulator supplied synthetic numbered test frames to the loopback relay. Chrome displayed both labels, froze and resumed the frame counter, cleared stale results on disconnect, and recovered. No horizontal overflow at 320, 390, 768, 1024 or 1440 pixels. This is a software test.
 
 **Connection issue.** Default esptool reset attempts often received no bytes. A custom DTR/RTS sequence and explicit serial sync reached the bootloader. A full 16 MB flash read at 921600 baud failed during packet transfer. No write was attempted during that failed read.
 
@@ -117,3 +117,11 @@ Added USB JPEG compatibility to the monitor. Two tests failed before the parser 
 After the manual reset on device 042, the monitor was stopped. The direct ROM reader and a second test setting both control lines together received zero bytes. Linux recorded a new CH340 on the same port as device 043 at 02:15:30 local time. The monitor was already stopped when this device appeared. An installer waiting for the new serial device opened it first. Six boot reads and 15 further serial probes produced no bytes. An independent esptool attempt with `--no-stub` also failed before reading the partition table. A normal reset produced zero boot bytes and capture requests timed out at both 115200 and 921600 baud. The device had the ModemManager ignore flag set.
 
 **Result.** Monitor activity cannot explain this failure on its own. No backup, flash write, frame or inference result. Local logs are `runs/replug42.log`, `runs/line42.log` and `runs/clean-replug.log`. Left the relay stopped to keep the serial port free. Before another reset retry, identify the exact camera carrier and any direct USB connector from the board markings.
+
+## 2026-12-12 · 06 · CPU examples for a fresh checkout
+
+**Question.** Can a reader reproduce both labels without fetching the training data? The baseline test suite exited 1 in a clean clone because the split check expected `data/train.npz`. The check now skips when all five prepared splits are absent. A partial set still fails.
+
+Used GPT Image (`gpt-image-2.6-sunburst`) to generate a [workshop portrait](examples/portrait.jpg) and an [empty workbench](examples/workbench.jpg). All nine existing packed models returned `Face` and `None`, respectively. For `base-q1-17`, the logits were 13.2570 and −0.6796 at a stored cutoff of 2.7435. The [figure](examples/trace.svg) shows this model's actual inputs, spatial weights and pooled features. Run `python -m examples.trace` to regenerate it. The weight maps scale brightness relative to their individual maxima. The feature bars use one shared maximum.
+
+In a Python 3.12 environment with PyTorch 2.8.0+cpu, `python -m unittest -v` exited 0 with nine passes and the expected skip on a clean checkout. All ten tests passed with the prepared data. The two synthetic examples check the software path only. They do not change the benchmark or establish camera performance.

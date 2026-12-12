@@ -2,3 +2,4 @@ torch==2.8.0
 numpy==1.26.4
 opencv-python-headless==4.10.0.84
 scikit-learn==1.4.2
+pyserial==3.5
