@@ -1,0 +1,83 @@
+# Image Decision Model experiment journal
+
+Keep this log in chronological order. For each experiment, record the question, the change and control, commands, data, measurements, limitations and decision. Preserve failures and cite the raw results. Give follow-up runs new tags so earlier evidence stays available.
+
+## 2026-12-12 · 00 · Benchmark and GPU check
+
+**Question.** Can the local GPU run a reproducible comparison of tiny binary face-presence heads?
+
+The RTX 3080 completed a synchronized PyTorch CUDA convolution, backward pass and SGD update. The machine reported about 6 GB free after the check. Inkling was left alone. Training used PyTorch 2.8.0+cu128 on driver 580.196.07. The base sweep peaked at 444,435,456 bytes allocated by PyTorch. This measures training allocation on the workstation. Board RAM and latency are unknown.
+
+Ran `./download.sh` to verify all five archives against [SHA-256 hashes](checksums.sha256). Ran `python prepare.py wider` and `python prepare.py coco`. The archives and arrays live under ignored `data/`.
+
+| Split | Images | Source photos | Construction |
+|---|---:|---:|---|
+| Train | 81,324 | 10,345 | Up to four pairs per WIDER training photo |
+| Dev | 2,168 | 1,084 | One pair per reserved WIDER training photo |
+| Test | 5,558 | 2,779 | One pair per eligible WIDER validation photo |
+| Scene | 3,222 | 3,222 | WIDER validation frames with a valid positive-width face |
+| COCO | 2,307 | 2,307 | COCO 2017 validation frames without a person annotation |
+
+Every pair has one crop with a fully contained face and an equal-sized crop from the same photo avoiding every annotated box. The target face spans approximately 12–36 pixels after resizing, with random position. Heavy occlusion and invalid flags exclude positive targets. These rules select easier faces and backgrounds. Missing annotations can introduce label noise. Uncropped frames are resized directly to a square, which can distort faces.
+
+Source JPEG hashes are disjoint across training, development and evaluation. The crop and scene evaluations share 2,779 photos by design. No near-duplicate or identity separation was attempted. COCO negatives are a proxy and may contain unannotated faces. The two full-frame classes come from different datasets, so keep their rates separate.
+
+**Shared training protocol.** Each configuration used seeds 17, 29 and 43, 12 epochs, batch 512, AdamW at 0.003 with cosine decay, binary cross entropy on logits, random flips, brightness, contrast and Gaussian noise. The lowest dev loss selected each checkpoint. Data order and augmentation generators reset per seed and head. CUDA kernels may vary slightly between runs.
+
+**Metrics.** Accuracy uses a logit threshold of zero on balanced crops. For the stricter operating point, each model uses the 11th highest of 1,084 dev negative logits, with a strict greater-than decision. This permits at most ten dev false positives. Report actual held-out false-positive rates (FPR). Unless specified, recall and FPR below use the stricter threshold. Percentages are means over three independent training seeds on the same images. These are exploratory comparisons, with no untouched final benchmark after follow-up choices.
+
+## 2026-12-12 · 01 · Does a learned query help?
+
+**Hypothesis.** A learned spatial weighting can preserve sparse facial evidence that average pooling dilutes. Compare it with a maximum over local scores and four learned queries on the same encoder.
+
+Ran `python train.py` and `python evaluate.py base`. Each model uses five 3×3 convolution blocks with channels 8, 8, 16, 16, 16 and strides 2, 2, 2, 1, 1. The last feature grid is 8×8. A 1×1 projection produces one spatial score map per query. Spatial softmax weights the shared value vectors, then a linear readout scores the concatenated sums. This simplifies fixed-query cross-attention by folding each query into its scoring weights. There is no iterative latent stage.
+
+| Head | Parameters | MACs | Accuracy | ROC AUC | Crop recall | Crop FPR | Scene recall | COCO FPR |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| Average | 6,553 | 590,848 | 85.88% | .9380 | 36.87% | 0.60% | 7.86% | 3.21% |
+| Maximum | 6,553 | 590,848 | 85.40% | .9375 | 45.84% | 0.91% | 9.12% | 3.42% |
+| One query | 6,569 | 591,888 | 86.68% | .9455 | 53.24% | 1.16% | 11.19% | 4.71% |
+| Four queries | 6,665 | 598,080 | 86.60% | .9445 | 50.81% | 1.01% | 10.46% | 4.07% |
+
+[Per-seed results](results/base.csv). MAC estimates count convolutions, linear layers and weighted sums. They exclude softmax, pooling, normalization, memory movement and preprocessing.
+
+**Decision.** Keep one query for compression tests. It led average pooling in crop accuracy for all three seeds. Four queries gave no clear improvement. The one-query model also had higher false-positive rates, so the recall gap alone cannot establish superiority. Full scenes were a failure. Recall was 1.78% when the largest face was under eight pixels, versus 68.75% at 24 pixels or wider. Test input scale separately.
+
+## 2026-12-12 · 02 · Can we stay below 1,000 parameters?
+
+Ran `python train.py --tag nano --heads avg q1 --channels 4 4 6 6 4` and `python evaluate.py nano`. All other training settings matched experiment 01.
+
+| Head | Parameters | MACs | Accuracy | Crop recall | Crop FPR | Scene recall | COCO FPR |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Average | 989 | 122,368 | 80.36% | 19.10% | 0.82% | 6.20% | 3.31% |
+| One query | 993 | 122,628 | 81.44% | 28.72% | 0.72% | 7.78% | 3.63% |
+
+[Per-seed results](results/nano.csv). The smaller query head retained an advantage over averaging. Against the base query model, cutting MACs by about 79% cost 5.24 percentage points of crop accuracy. Measure serialized size with all metadata next.
+
+## 2026-12-12 · 03 · Is input resolution the bottleneck?
+
+Ran `python scale.py`. Read the original JPEGs again at three sizes with the same base weights. Verified the 64×64 frames matched the prior arrays exactly. For this separate diagnostic, recalibrate each model and size on 1,100 COCO negatives shuffled with seed 17, then check the remaining 1,207. This changes the threshold protocol from experiment 01. The face-width groups are fixed by width at 64×64, so each column tracks the same images across rows.
+
+| One query | Overall recall | Under 8 px (2,281) | 8 to under 16 px (624) | 16 px or more (317) | COCO FPR |
+|---|---:|---:|---:|---:|---:|
+| 64×64 | 5.99% | 0.22% | 7.00% | 45.53% | 1.05% |
+| 96×96 | 8.15% | 0.54% | 19.28% | 41.01% | 0.80% |
+| 128×128 | 10.37% | 2.37% | 32.53% | 24.29% | 1.27% |
+
+[All heads and sizes](results/scale.csv). Higher resolution recovered medium faces while losing larger ones. The smallest group remained difficult. The evidence is consistent with a mismatch between training and deployment face sizes. It cannot isolate the effects of distortion, context or face pose. Doubling resolution also roughly quadruples convolution work.
+
+## 2026-12-12 · 04 · Can a complete weight file fit below 1 KB?
+
+Folded batch normalization into each convolution and rounded each output channel to signed INT8 with a separate FP32 scale. Biases and threshold remain FP32. The 993-parameter model needed 1,161 bytes. To get below 1,000 bytes, reduced the fourth layer from six channels to four. Ran `python train.py --tag subk --heads q1 --channels 4 4 6 4 4`, `python evaluate.py subk`, then `python packed.py export`. Reloaded each binary and reused its original dev threshold.
+
+| Model | File bytes | Float crop accuracy | Packed crop accuracy | Packed crop recall | Packed crop FPR | Scene recall | COCO FPR |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Base | 6,977 | 86.68% | 86.65% | 52.88% | 1.14% | 11.05% | 4.61% |
+| Nano | 1,161 | 81.44% | 81.46% | 28.43% | 0.73% | 7.65% | 3.63% |
+| Subk | 965 | 81.09% | 81.10% | 23.23% | 0.62% | 6.70% | 3.09% |
+
+[Subk float results](results/subk.csv) and [reloaded binaries](results/packed.csv). Subk has 809 trainable parameters and 111,108 estimated MACs. At the default zero threshold the packed base model caught 45.44% of scenes and fired on 37.00% of COCO negatives. Lowering the threshold alone is insufficient.
+
+**Verification.** The CPU image classifier agreed with batched predictions on the first 32 held-out crops for each of nine packed files. The first positive crop was missed by the base seed 17 model. File size excludes code, activation buffers and runtime. The Python reader expands weights to float. No integer runtime or physical board has been benchmarked.
+
+**Next experiment.** Hold the base one-query architecture and compute fixed. Compare current training with a wider face-size distribution and scene-like context, using same-source backgrounds. Track recall by size and false alarms on new matched camera scenes. Establish the minimum useful face width for the intended camera before shrinking further.
