@@ -16,6 +16,14 @@ def connect(port, baud=115200):
     link.port = port
     link.dtr = link.rts = False
     link.open()
+    # Opening this CH340 resets the S3. Sending pixels during boot loses
+    # the command byte. Already-running boards can skip the banner on timeout.
+    if baud == 115200:
+        try:
+            link.read_until(b"IDM ready", 4096)
+        except OSError:
+            link.close()
+            raise
     return link
 
 

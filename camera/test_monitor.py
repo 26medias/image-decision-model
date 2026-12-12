@@ -14,6 +14,14 @@ def fake_link(header, image=JPEG):
 
 
 class MonitorTest(unittest.TestCase):
+    @patch("camera.monitor.serial.Serial")
+    def test_connect_waits_for_boot_before_sending_pixels(self, serial):
+        link = serial.return_value
+        link.read_until.return_value = b"boot\nIDM ready"
+        monitor.connect("COM-test")
+        link.read_until.assert_called_once_with(b"IDM ready", 4096)
+        link.write.assert_not_called()
+
     def test_current_frame(self):
         link = fake_link(b"IDM1 8 6 3.1 2.8 13900 Face\n")
         meta, frame = monitor.request(link)
