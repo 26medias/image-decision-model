@@ -109,3 +109,11 @@ Paused the monitor to release the serial port and tried a direct boot ROM sync o
 Checked whether an existing local webpage could recover the stream without flashing. The local `Electronics/s3cam-test` source responds to a serial capture request at 921600 baud. Its original grab script saw no header or bytes. The Arduino CameraWebServer sketches expose HTTP streams but select ESP-EYE and AI-Thinker pin maps. The car console documents a V380 camera bridge on port 8090. None establishes which firmware is currently running on this S3.
 
 Added USB JPEG compatibility to the monitor. Two tests failed before the parser and timeout fallback were added. All four monitor tests passed afterward. An isolated browser test with simulated responses verified that switching from classification to video-only clears the previous decision, and that pause, resume and reconnect work. Physical requests at both 115200 and 921600 baud still timed out. No camera frame or prediction was obtained, and flash was untouched.
+
+### 2026-12-12 · USB reconnect with the monitor stopped
+
+**Question.** Was the web monitor sending capture requests before the bootloader could synchronize?
+
+After the manual reset on device 042, the monitor was stopped. The direct ROM reader and a second test setting both control lines together received zero bytes. Linux recorded a new CH340 on the same port as device 043 at 02:15:30 local time. The monitor was already stopped when this device appeared. An installer waiting for the new serial device opened it first. Six boot reads and 15 further serial probes produced no bytes. An independent esptool attempt with `--no-stub` also failed before reading the partition table. A normal reset produced zero boot bytes and capture requests timed out at both 115200 and 921600 baud. The device had the ModemManager ignore flag set.
+
+**Result.** Monitor activity cannot explain this failure on its own. No backup, flash write, frame or inference result. Local logs are `runs/replug42.log`, `runs/line42.log` and `runs/clean-replug.log`. Left the relay stopped to keep the serial port free. Before another reset retry, identify the exact camera carrier and any direct USB connector from the board markings.
