@@ -34,3 +34,7 @@ python packed.py export
 ```
 
 Training writes local checkpoints to `runs/` and development curves to `results/`. Evaluation writes per-seed CSVs. Reproducing a tag replaces its outputs. For new trials, choose a fresh tag and append a journal entry. The export command regenerates the nine pilot binaries under `models/`.
+
+## Live camera
+
+The [ESP32-S3 monitor](camera/README.md) streams frames over USB with a matching on-device decision and inference time. The firmware uses the base single-query weights. See the [journal](JOURNAL.md) for hardware validation and limitations.

@@ -81,3 +81,21 @@ Folded batch normalization into each convolution and rounded each output channel
 **Verification.** The CPU image classifier agreed with batched predictions on the first 32 held-out crops for each of nine packed files. The first positive crop was missed by the base seed 17 model. File size excludes code, activation buffers and runtime. The Python reader expands weights to float. No integer runtime or physical board has been benchmarked.
 
 **Next experiment.** Hold the base one-query architecture and compute fixed. Compare current training with a wider face-size distribution and scene-like context, using same-source backgrounds. Track recall by size and false alarms on new matched camera scenes. Establish the minimum useful face width for the intended camera before shrinking further.
+
+## 2026-12-12 · 05 · ESP32-S3 camera bring-up
+
+**Question.** Can the same packed base-q1-17 model classify the JPEG shown in a browser while running on the connected camera board?
+
+Found the prior camera project at `~/Projects/Electronics/s3cam-test`. The board responded as an ESP32-S3 revision 0.2 with 8 MB embedded PSRAM and 16 MB flash through a CH340 USB base. Used its camera pin assignments. Built a standalone C++ reader and inference implementation with static buffers. The embedded model remains INT8 in flash and runs in FP32.
+
+**Host controls.** `python camera/verify.py` compared all 5,558 held-out crops. Maximum absolute logit error was 0.00000954, with zero label changes. `pio run -d camera` reported 105,392 bytes of static RAM and 346,237 bytes of program space. That includes the firmware and excludes runtime allocations such as camera frame buffers.
+
+A temporary serial emulator supplied synthetic numbered test frames to the loopback relay. Chrome displayed both labels, froze and resumed the frame counter, cleared stale results on disconnect, and recovered. No horizontal overflow at 320, 390, 768, 1024 or 1440 pixels. This is a software test. The separate landing-page design checker flagged 21 issues around hero sections, calls to action, spacing and page structure. The monitor has a single functional view.
+
+**Connection issue.** Default esptool reset attempts often received no bytes. A custom DTR/RTS sequence and explicit serial sync reached the bootloader. A full 16 MB flash read at 921600 baud failed during packet transfer. No write was attempted during that failed read.
+
+The second transfer stopped at 460800 baud. A 115200 baud attempt with 16 KiB application chunks failed in the first chunk. The esptool stub still uses a 4 KiB packet internally. Each failure left the CH340 connection unresponsive to serial reset. Reconnecting the USB cable restored communication. The camera firmware and relay now also use 115200 baud. JPEG transport will limit the preview frame rate.
+
+**Outcome.** The direct boot ROM path uses 64-byte reads. On the final connection the listener received no synchronization reply, so this path never reached a flash read. No backup completed and no flash write was issued. The board's existing firmware is unchanged. The browser page on port 8765 returned HTTP 200, and the real frame endpoint returned HTTP 503 while waiting for firmware. There is no verified live video, on-board inference timing or board prediction yet.
+
+The [installer](camera/install.py) checks for a compatible factory partition before writing. Host checks accepted the expected layout and rejected OTA, oversized firmware, a missing app header and a wrong partition address. The flash procedure remains unverified on hardware. Local serial logs are under `runs/`, including `board5.log`, `install4.log`, `install7.log` and `manual.log`. Next test with an independent USB-to-UART adapter or native USB port if available, then run the device parity test before assessing live scenes.

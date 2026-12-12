@@ -1,0 +1,44 @@
+# ESP32-S3 camera monitor
+
+The board captures a 320×240 JPEG, decodes it, area-averages it to 64×64 grayscale and evaluates [base-q1-17](base.idm). The ESP32-S3 returns the original JPEG together with its own decision, logit, threshold and inference time. The Python relay serves only the loopback interface and needs no ML dependencies. The browser displays a sigmoid score, which is not a calibrated probability. Inference timing excludes image preparation and serial transmission.
+
+## Run
+
+Once the board has the firmware, start the monitor from the repository root.
+
+```sh
+python -m pip install pyserial==3.5
+python camera/monitor.py --port /dev/ttyUSB0
+```
+
+Open [the monitor](http://127.0.0.1:8765/). Pause freezes the last displayed image and decision. Hiding the tab suspends requests. When the connection fails the monitor clears both. The relay does not save camera frames. Stop the foreground relay with Ctrl+C before using the port for another task.
+
+## Build and test
+
+This build targets the ESP32-S3 N16R8 with the camera wiring from the local `Electronics/s3cam-test` project. The original ESP32-CAM needs different settings and pin assignments. Build using PlatformIO Core 6.1.19. The validation commands also need the project Python dependencies and prepared test crops.
+
+```sh
+pio run -d camera
+python camera/verify.py
+python camera/device_test.py --port /dev/ttyUSB0
+```
+
+The host check compiles the same C++ implementation with g++ and compares logits to the Python model across all test crops. The hardware check sends 32 known inputs and compares board replies against reference logits and labels. It requires the firmware already running. A matching answer verifies implementation parity. Camera accuracy requires labeled scenes.
+
+## Serial protocol
+
+Use 115200 baud, 8N1. Send byte `c` for a capture or `t` immediately followed by 4,096 grayscale bytes for inference on known data. The board responds with one ASCII line and then exactly the advertised JPEG byte count, zero for test inputs.
+
+```text
+IDM1 <sequence> <bytes> <logit> <threshold> <inference_microseconds> <Face|None>
+```
+
+The binary weights occupy 6,977 bytes in flash. The firmware expands them to floating point once, then uses float32 math and two static convolution buffers. It uses PSRAM for camera frames and the decoded image. The threshold is the stricter one selected in the original experiment. A face that occupies a small fraction of the frame may be missed.
+
+## Installation on the 16 MB factory-layout board
+
+From the repository root, install `esptool==5.3.1` and build the firmware above. Stop any serial monitor first. The helper uses the ESP32-S3 boot ROM directly at 115200 baud. Run `python camera/install.py` for a backup-only attempt. Hold BOOT, tap RESET, and release BOOT when prompted.
+
+The optional `python camera/install.py --write` command will **replace the factory application**. It verifies a local backup of the first 512 KiB against the device, checks for a factory app at 0x10000 and limits the replacement to the backed-up region. The backup includes device data and stays in the ignored `runs/board-*/` folder. If verification fails, inspect the connection and backup before retrying. Other partition layouts are unsupported.
+
+For the current local session, stop the transient background relay before using another serial tool with `systemctl --user stop idm-camera`. Restart the monitor with the foreground command above. The installer is experimental. See [the journal](../JOURNAL.md) for the serial issues encountered during bring-up.

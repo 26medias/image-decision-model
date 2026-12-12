@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en" data-type="software">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="site-kind" content="software"><meta name="page-type" content="software">
+<meta name="description" content="Local ESP32-S3 camera stream with a face presence decision for every frame.">
+<title>Camera monitor · Image Decision Model</title>
+<link rel="icon" href="data:,">
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:dark;--ink:#eff4f3;--muted:#9aa9af;--line:#2a363a;--active:#80e5bc}
+body{margin:0;background:#0d1215;color:var(--ink);font:16px/1.45 system-ui,sans-serif}
+main{width:min(1136px,92%);margin:auto;padding:clamp(24px,6vh,70px) 0;animation:in .35s ease-out}
+@keyframes in{from{opacity:0;transform:translateY(5px)}}
+header,footer,.row{display:flex;align-items:center;justify-content:space-between;gap:12px}
+header{margin-bottom:24px;flex-wrap:wrap}
+h1{font-weight:550;letter-spacing:-.04em;font-size:clamp(25px,3.4vw,38px);margin:0}
+small,.mono,dt,footer{font:13px/1.5 ui-monospace,monospace;color:var(--muted)}
+small{letter-spacing:.09em;text-transform:uppercase}
+button{border:1px solid #3b494d;border-radius:8px;background:#1a2529;color:inherit;font:inherit;min-height:44px;padding:9px 18px;cursor:pointer;transition:.18s}
+button:hover{background:#263539;transform:translateY(-1px)}button:active{transform:translateY(1px)}
+button:focus-visible{outline:3px solid var(--active)}
+article{display:grid;grid-template-columns:minmax(0,1fr) 310px;background:#151d20;border:1px solid var(--line);border-radius:16px;overflow:hidden}
+#viewer{position:relative;background:#070b0d;aspect-ratio:4/3;display:grid;place-items:center;align-self:center}
+canvas{display:block;width:100%;height:100%}canvas[hidden]{display:none}
+#message{position:absolute;padding:24px;text-align:center;color:#b8c6ca}
+#state{color:#ffc985;font-size:14px;display:flex;align-items:center;gap:8px}
+#state:before{content:"";width:8px;height:8px;border-radius:50%;background:currentColor}
+#state.live,#label.face{color:var(--active)}
+section{padding:28px;align-self:center;min-width:0}
+#label{display:block;font-size:clamp(42px,5vw,64px);font-weight:500;line-height:1.25;letter-spacing:-.05em;margin:8px 0 26px}
+.track{height:8px;margin:12px 0 8px;border-radius:2px;background:#354246;position:relative}
+#limit{position:absolute;top:-4px;height:16px;width:2px;background:white}
+#bar{height:100%;background:var(--active);width:0}
+dl{margin:28px 0 0}dl .row{border-top:1px solid var(--line);padding:13px 0}
+dd{margin:0;font:14px ui-monospace,monospace}footer{margin-top:18px;flex-wrap:wrap}
+@media(max-width:880px){article{grid-template-columns:1fr}section{padding:20px}#label{margin:2px 0 16px}dl{margin-top:18px}header{margin-bottom:16px}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body><main data-enter>
+<header><div><small>Image Decision Model</small><h1>Camera monitor</h1></div>
+<div class="row"><span id="state" role="status">Connecting</span><button id="pause">Pause stream</button></div></header>
+<article>
+<div id="viewer"><canvas id="image" width="320" height="240" hidden aria-label="Live ESP32-S3 camera feed"></canvas><div id="message">Waiting for a camera frame</div></div>
+<section aria-label="On-device inference">
+<small>On-device decision</small><strong id="label" aria-live="polite">—</strong>
+<div class="row">Face score <span id="score">—</span></div>
+<div class="track"><div id="bar"></div><div id="limit" hidden></div></div>
+<div id="threshold" class="mono">Threshold —</div>
+<dl>
+<div class="row"><dt>Inference</dt><dd id="latency">—</dd></div>
+<div class="row"><dt>Stream</dt><dd id="fps">—</dd></div>
+<div class="row"><dt>Frame</dt><dd id="frame">—</dd></div>
+<div class="row"><dt>Model</dt><dd>base-q1-17</dd></div>
+<div class="row"><dt>Input</dt><dd>64 × 64 gray</dd></div>
+</dl>
+</section></article>
+<footer><span>ESP32-S3 · USB serial</span><span>Local preview · No recording</span></footer>
+</main>
+<script>
+const el = id => document.getElementById(id);
+const pct = x => (100/(1+Math.exp(-x))).toFixed(1)+'%';
+let paused=false, epoch=0, times=[];
+function state(value){
+  el('state').textContent=value;
+  el('state').className=value==='Live'?'live':'';
+}
+function offline(reason){
+  state('Offline'); times=[];
+  el('image').hidden=true; el('message').hidden=false; el('message').textContent=reason;
+  for (const id of ['frame','score','fps','latency','label']) el(id).textContent='—';
+  el('label').className=''; el('bar').style.width='0'; el('limit').hidden=true;
+  el('threshold').textContent='Threshold —';
+}
+el('pause').onclick=()=>{
+  paused=!paused; epoch++; times=[];
+  el('pause').textContent=paused?'Resume stream':'Pause stream';
+  state(paused?'Paused':'Connecting');
+};
+async function loop(){
+  for(;;){
+    let delay=10;
+    if(paused || document.hidden){ await new Promise(r=>setTimeout(r,180));continue; }
+    const id=epoch;
+    try{
+      const res=await fetch('/frame',{cache:'no-store',signal:AbortSignal.timeout(4500)});
+      if(!res.ok) throw new Error(await res.text());
+      const bitmap=await createImageBitmap(await res.blob());
+      if(id!==epoch){bitmap.close();continue}
+      const get=k=>res.headers.get('X-'+k);
+      const canvas=el('image');
+      canvas.getContext('2d').drawImage(bitmap,0,0,320,240);bitmap.close();
+      canvas.hidden=false; el('message').hidden=true;state('Live');
+      el('label').textContent=get('label');el('label').className=get('label')==='Face'?'face':'';
+      el('score').textContent=el('bar').style.width=pct(get('logit'));
+      el('limit').hidden=false;el('limit').style.left=pct(get('threshold'));
+      el('threshold').textContent='Threshold '+pct(get('threshold'));
+      el('latency').textContent=(get('us')/1000).toFixed(1)+' ms';
+      el('frame').textContent='#'+get('seq');
+      times.push(performance.now()); if(times.length>16)times.shift();
+      if(times.length>1)el('fps').textContent=((times.length-1)*1000/(times.at(-1)-times[0])).toFixed(1)+' fps';
+    }catch(e){
+      if(id===epoch)offline(e.message==='Failed to fetch'?'Local relay unavailable':e.message);
+      delay=1100;
+    }
+    await new Promise(r=>setTimeout(r,delay));
+  }
+}
+loop();
+</script></body></html>

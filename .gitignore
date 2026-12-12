@@ -5,3 +5,5 @@ __pycache__/
 .pytest_cache/
 *.pyc
 .ruff_cache/
+camera/.pio/
+.taste-skill/
