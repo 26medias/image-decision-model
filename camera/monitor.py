@@ -4,18 +4,32 @@ import argparse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 import math
+import re
 import threading
 import time
 
 import serial
 
 
-def connect(port):
-    link = serial.Serial(None, 115200, timeout=1.5, write_timeout=1, exclusive=True)
+def connect(port, baud=115200):
+    link = serial.Serial(None, baud, timeout=1.5, write_timeout=1, exclusive=True)
     link.port = port
     link.dtr = link.rts = False
     link.open()
     return link
+
+
+def read_jpeg(link, size):
+    if not 4 <= size <= 100000:
+        raise ValueError("Unexpected frame size")
+    image = link.read(size)
+    if (
+        len(image) != size
+        or not image.startswith(b"\xff\xd8")
+        or not image.endswith(b"\xff\xd9")
+    ):
+        raise ValueError("Incomplete JPEG")
+    return image
 
 
 def request(link, test=None):
@@ -26,6 +40,12 @@ def request(link, test=None):
         line = link.read_until(b"\n", 180)
         if line.startswith(b"ERROR"):
             raise ValueError(line.decode(errors="replace").strip())
+        if test is None:
+            old = re.fullmatch(rb"<<JPEG ([0-9]+)>>", line.strip())
+            if old:
+                return {"source": "s3cam-test"}, read_jpeg(link, int(old[1]))
+            if line.startswith((b"capture refused", b"capture FAILED")):
+                raise ValueError("The original firmware could not capture a frame")
         if not line.startswith(b"IDM1 "):
             continue
         _, seq, size, logit, threshold, us, label = line.decode("ascii").split()
@@ -43,15 +63,8 @@ def request(link, test=None):
             us=int(us),
             label=label,
         )
-        image = link.read(size)
-        if test is None and (
-            len(image) != size
-            or not image.startswith(b"\xff\xd8")
-            or not image.endswith(b"\xff\xd9")
-        ):
-            raise ValueError("Incomplete JPEG")
-        return meta, image
-    raise TimeoutError("Waiting for ESP32-S3 firmware")
+        return meta, b"" if test is not None else read_jpeg(link, size)
+    raise TimeoutError("No camera reply on USB")
 
 
 class Camera:
@@ -59,14 +72,22 @@ class Camera:
         self.lock = threading.Lock()
         self.link = None
         self.port = port
+        self.baud = 115200
+        self.legacy_seq = 0
 
     def capture(self):
         with self.lock:
             try:
                 if self.link is None:
-                    self.link = connect(self.port)
-                return request(self.link)
-            except (OSError, ValueError):
+                    self.link = connect(self.port, self.baud)
+                meta, image = request(self.link)
+                if meta.get("source") == "s3cam-test":
+                    self.legacy_seq += 1
+                    meta["seq"] = self.legacy_seq
+                return meta, image
+            except (OSError, ValueError) as exc:
+                if isinstance(exc, TimeoutError):
+                    self.baud = 921600 if self.baud == 115200 else 115200
                 if self.link:
                     self.link.close()
                 self.link = None

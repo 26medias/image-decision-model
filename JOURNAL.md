@@ -103,3 +103,9 @@ The [installer](camera/install.py) checks for a compatible factory partition bef
 ### Follow-up after the manual BOOT and RESET sequence
 
 Paused the monitor to release the serial port and tried a direct boot ROM sync on USB device 041. About 20 seconds of sync requests with no reset produced no reply. The next attempt used the DTR/RTS sequence that had synchronized previously. All six boot reads returned zero bytes. Independent control-line readback matched all requested states, and the USB request count changed during writes, but the UART supplied zero bytes on reset and three further sync probes. That confirms host-side activity only. The failure is still before flash access. No backup or write occurred. See local logs `runs/rom-retry.log` and `runs/reconnect.log`.
+
+### 2026-12-12 · Earlier streaming projects
+
+Checked whether an existing local webpage could recover the stream without flashing. The local `Electronics/s3cam-test` source responds to a serial capture request at 921600 baud. Its original grab script saw no header or bytes. The Arduino CameraWebServer sketches expose HTTP streams but select ESP-EYE and AI-Thinker pin maps. The car console documents a V380 camera bridge on port 8090. None establishes which firmware is currently running on this S3.
+
+Added USB JPEG compatibility to the monitor. Two tests failed before the parser and timeout fallback were added. All four monitor tests passed afterward. An isolated browser test with simulated responses verified that switching from classification to video-only clears the previous decision, and that pause, resume and reconnect work. Physical requests at both 115200 and 921600 baud still timed out. No camera frame or prediction was obtained, and flash was untouched.

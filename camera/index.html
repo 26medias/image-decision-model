@@ -52,8 +52,8 @@ dd{margin:0;font:14px ui-monospace,monospace}footer{margin-top:18px;flex-wrap:wr
 <div class="row"><dt>Inference</dt><dd id="latency">—</dd></div>
 <div class="row"><dt>Stream</dt><dd id="fps">—</dd></div>
 <div class="row"><dt>Frame</dt><dd id="frame">—</dd></div>
-<div class="row"><dt>Model</dt><dd>base-q1-17</dd></div>
-<div class="row"><dt>Input</dt><dd>64 × 64 gray</dd></div>
+<div class="row"><dt>Model</dt><dd id="model">—</dd></div>
+<div class="row"><dt>Input</dt><dd id="input">—</dd></div>
 </dl>
 </section></article>
 <footer><span>ESP32-S3 · USB serial</span><span>Local preview · No recording</span></footer>
@@ -69,7 +69,11 @@ function state(value){
 function offline(reason){
   state('Offline'); times=[];
   el('image').hidden=true; el('message').hidden=false; el('message').textContent=reason;
-  for (const id of ['frame','score','fps','latency','label']) el(id).textContent='—';
+  for (const id of ['frame','fps']) el(id).textContent='—';
+  clearPrediction();
+}
+function clearPrediction(){
+  for (const id of ['score','latency','label','model','input']) el(id).textContent='—';
   el('label').className=''; el('bar').style.width='0'; el('limit').hidden=true;
   el('threshold').textContent='Threshold —';
 }
@@ -90,13 +94,23 @@ async function loop(){
       if(id!==epoch){bitmap.close();continue}
       const get=k=>res.headers.get('X-'+k);
       const canvas=el('image');
-      canvas.getContext('2d').drawImage(bitmap,0,0,320,240);bitmap.close();
+      if(canvas.width!==bitmap.width || canvas.height!==bitmap.height){
+        canvas.width=bitmap.width; canvas.height=bitmap.height;
+      }
+      canvas.getContext('2d').drawImage(bitmap,0,0);bitmap.close();
       canvas.hidden=false; el('message').hidden=true;state('Live');
-      el('label').textContent=get('label');el('label').className=get('label')==='Face'?'face':'';
-      el('score').textContent=el('bar').style.width=pct(get('logit'));
-      el('limit').hidden=false;el('limit').style.left=pct(get('threshold'));
-      el('threshold').textContent='Threshold '+pct(get('threshold'));
-      el('latency').textContent=(get('us')/1000).toFixed(1)+' ms';
+      if(get('source')==='s3cam-test'){
+        clearPrediction();
+        el('threshold').textContent='Original firmware · Video only';
+      }else{
+        el('model').textContent='base-q1-17';
+        el('input').textContent='64 × 64 gray';
+        el('label').textContent=get('label');el('label').className=get('label')==='Face'?'face':'';
+        el('score').textContent=el('bar').style.width=pct(get('logit'));
+        el('limit').hidden=false;el('limit').style.left=pct(get('threshold'));
+        el('threshold').textContent='Threshold '+pct(get('threshold'));
+        el('latency').textContent=(get('us')/1000).toFixed(1)+' ms';
+      }
       el('frame').textContent='#'+get('seq');
       times.push(performance.now()); if(times.length>16)times.shift();
       if(times.length>1)el('fps').textContent=((times.length-1)*1000/(times.at(-1)-times[0])).toFixed(1)+' fps';
