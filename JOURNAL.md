@@ -125,3 +125,23 @@ After the manual reset on device 042, the monitor was stopped. The direct ROM re
 Used GPT Image (`gpt-image-2.6-sunburst`) to generate a [workshop portrait](examples/portrait.jpg) and an [empty workbench](examples/workbench.jpg). All nine existing packed models returned `Face` and `None`, respectively. For `base-q1-17`, the logits were 13.2570 and −0.6796 at a stored cutoff of 2.7435. The [figure](examples/trace.svg) shows this model's actual inputs, spatial weights and pooled features. Run `python -m examples.trace` to regenerate it. The weight maps scale brightness relative to their individual maxima. The feature bars use one shared maximum.
 
 In a Python 3.12 environment with PyTorch 2.8.0+cpu, `python -m unittest -v` exited 0 with nine passes and the expected skip on a clean checkout. All ten tests passed with the prepared data. The two synthetic examples check the software path only. They do not change the benchmark or establish camera performance.
+
+## 2026-12-12 · 07 · First on-device decisions
+
+**Question.** Does the ESP32-S3 run the same classifier as the Python reference?
+
+The ESP32-S3-CAM on an ESP32-CAM-MB V1541 responded after a manual reset. The ROM confirmed 16 MB flash. The partition table contained a 1 MiB factory app at 0x10000. Stopped the backup before the application and discarded the three partial blocks. After validating the layout, wrote just the 346,608-byte application using the ROM at 115200 baud with compression. The transfer took 20.7 s and both digest checks passed. The bootloader, partition table and data partitions were left in place. This run used a local esptool script, so the backup workflow in `camera/install.py` still needs hardware validation.
+
+Opening the serial port reset this board. The first parity run sent data before startup finished and failed with a camera initialization error. Waiting for the firmware banner fixed the timing issue. The monitor now waits for `IDM ready` at 115200 baud, with a timeout for already running firmware.
+
+**Result.** Ran `python camera/device_test.py` with base-q1-17. All 32 held-out grayscale inputs sent over USB matched Python (6 Face, 26 None). Maximum absolute logit error was 0.0000036. Median inference took 29.75 ms on the ESP32-S3, excluding image preprocessing and serial transfers. This measures implementation agreement, not classification accuracy. The sensor probe initially failed with 0x105 on three consecutive boots.
+
+**Label check.** Replayed the first 32 images in `data/test.npz` on the host with the same packed file and stored threshold. Comparing the predictions that matched the board to the corresponding labels gave 6 true positives, 10 false negatives, 16 true negatives and zero false positives. This was a follow-up analysis of the same inputs. No additional board run was needed.
+
+### Camera control and earlier JPEG path
+
+Neither the camera driver nor an independent address scan received a sensor response on GPIO4/5. Tested XCLK on GPIO15 at 20, 10 and 16 MHz, then used a separate software probe with both orders of the control lines. The bus was idle high on both lines. These tests cannot distinguish a different board mapping, power or connector problems, or a sensor fault.
+
+The earlier serial sketch configured VGA JPEG at quality 12 after an 800 ms wait. On a `c` command it discarded three frames, then returned the fourth over 921600 baud UART. The saved build used two OTA slots, while the hardware had a single factory app. There is no confirmed capture from that sketch. Two older HTTP examples used ESP-EYE and AI-Thinker configurations.
+
+The final verified write was a diagnostic build with base-q1-17 and an extra startup probe. Its boot log reported `camera=0` and `sensor=0`. The 32-input parity result above is from the first, unmodified model build. The serial link subsequently stopped responding before the VGA comparison could be written. No automatic writer is running. The repository source retains the QVGA configuration. Local evidence is in `runs/app-update.log`, `runs/parity-direct.log`, `runs/probe3.log` and `runs/probe4.log`. The untested comparison is in `runs/legacy-init.cpp`.

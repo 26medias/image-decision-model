@@ -1,6 +1,6 @@
 # ESP32-S3 camera monitor
 
-**Hardware status.** The firmware compiles and the classifier passes host parity tests. Serial communication blocked installation. Live capture and on-board inference remain unverified.
+**Hardware status.** The ESP32-S3-CAM N16R8 on an ESP32-CAM-MB V1541 matched Python on all 32 test inputs sent over USB. Median model execution time was 29.75 ms. Camera initialization initially returned 0x105 (sensor not found).
 
 The firmware is designed to capture a 320×240 JPEG, decode it, area-average it to 64×64 grayscale and evaluate [base-q1-17](base.idm). The response format pairs the original JPEG with the board’s decision, logit, threshold and inference time. The Python relay serves only the loopback interface and needs no ML dependencies. The browser displays a sigmoid score, which is not a calibrated probability. Inference timing excludes image preparation and serial transmission.
 

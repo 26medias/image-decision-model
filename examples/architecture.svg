@@ -1,0 +1,85 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 1040 488" width="1040" height="488" role="img" aria-labelledby="title desc">
+  <title id="title">Base Q1 architecture, from 4,096 pixels to a single logit</title>
+  <desc id="desc">Five 3 by 3 convolutions produce 64 locations with 16 channels each. A 1 by 1 convolution and a spatial softmax produce 64 weights. The weighted sum of the original location vectors feeds a linear classifier and threshold.</desc>
+  <defs>
+    <pattern id="fine" width="6" height="6" patternUnits="userSpaceOnUse">
+      <rect width="6" height="6" fill="#295564"/><path d="M0 6V0H6" fill="none" stroke="#68949d"/>
+    </pattern>
+    <pattern id="grid" width="8" height="8" patternUnits="userSpaceOnUse">
+      <rect width="8" height="8" fill="#235c57"/><path d="M0 8V0H8" fill="none" stroke="#72b8aa"/>
+    </pattern>
+    <g id="stack" stroke="#86dec4" stroke-width="1.4">
+      <rect x="18" y="-15" width="64" height="64" fill="#183c3d"/>
+      <rect x="12" y="-10" width="64" height="64" fill="#204944"/>
+      <rect x="6" y="-5" width="64" height="64" fill="#28534d"/>
+      <rect width="64" height="64" fill="url(#grid)"/>
+    </g>
+    <marker id="tip" markerWidth="7" markerHeight="7" refX="6" refY="3" orient="auto">
+      <path d="M0 0L6 3L0 6Z" fill="#a7bdc6"/>
+    </marker>
+    <style>
+      text{font-family:'DejaVu Sans',sans-serif;fill:#f1f7f6;text-anchor:middle}
+      .section{fill:#86dec4;text-anchor:start;font-weight:bold;letter-spacing:1.6px;font-size:16px}
+      .label{font-weight:bold;font-size:18px}
+      .detail{fill:#bbcdd4;font-size:16px}
+      .amber{fill:#ffd07d}
+      .arrow{stroke:#a7bdc6;stroke-width:2;fill:none;marker-end:url(#tip)}
+    </style>
+  </defs>
+  <rect width="1040" height="488" rx="16" fill="#10212b"/>
+  <text x="28" y="35" class="section">01  /  CONVOLUTIONAL ENCODER</text>
+  <text x="1012" y="35" class="detail" style="text-anchor:end">Height × width × channels</text>
+  <g stroke="#98cbd8" stroke-width="1.4">
+    <rect x="42" y="60" width="108" height="108" fill="url(#fine)"/>
+    <rect x="228" y="60" width="96" height="96" fill="#183846"/>
+    <rect x="222" y="66" width="96" height="96" fill="#224956"/>
+    <rect x="216" y="72" width="96" height="96" fill="url(#fine)"/>
+    <rect x="410" y="72" width="72" height="72" fill="#183846"/>
+    <rect x="404" y="78" width="72" height="72" fill="#224956"/>
+    <rect x="398" y="84" width="72" height="72" fill="url(#fine)"/>
+  </g>
+  <use xlink:href="#stack" x="569" y="90"/>
+  <use xlink:href="#stack" x="739" y="90"/>
+  <use xlink:href="#stack" x="909" y="90"/>
+  <path class="arrow" d="M162 114H202"/><path class="arrow" d="M338 114H384"/>
+  <path class="arrow" d="M496 114H555"/><path class="arrow" d="M665 114H725"/>
+  <path class="arrow" d="M835 114H895"/>
+  <g class="label">
+    <text x="96" y="200">64 × 64 × 1</text><text x="270" y="200">32 × 32 × 8</text>
+    <text x="440" y="200">16 × 16 × 8</text><text x="610" y="200">8 × 8 × 16</text>
+    <text x="780" y="200">8 × 8 × 16</text><text x="950" y="200">8 × 8 × 16</text>
+  </g>
+  <text x="96" y="227" class="detail">Grayscale</text>
+  <text x="270" y="227" class="detail">Conv 1 · stride 2</text>
+  <text x="440" y="227" class="detail">Conv 2 · stride 2</text>
+  <text x="610" y="227" class="detail">Conv 3 · stride 2</text>
+  <text x="780" y="227" class="detail">Conv 4 · stride 1</text>
+  <text x="950" y="227" class="detail">Conv 5 · stride 1</text>
+  <path d="M28 251H1012" stroke="#37505c"/>
+  <text x="28" y="286" class="section">02  /  SINGLE-QUERY POOLING</text>
+  <text x="1012" y="286" class="detail" style="text-anchor:end">Flatten the 8 × 8 grid into 64 rows</text>
+  <g stroke-width="1.5">
+    <rect x="28" y="351" width="156" height="81" rx="10" fill="#173a39" stroke="#74c5b4"/>
+    <rect x="246" y="312" width="134" height="75" rx="10" fill="#352f27" stroke="#dbb57a"/>
+    <rect x="414" y="312" width="134" height="75" rx="10" fill="#352f27" stroke="#dbb57a"/>
+    <rect x="598" y="351" width="172" height="81" rx="10" fill="#173a39" stroke="#74c5b4"/>
+    <rect x="810" y="351" width="202" height="81" rx="10" fill="#193745" stroke="#8ab4c6"/>
+  </g>
+  <path class="arrow" d="M184 391H215V349H246"/>
+  <path class="arrow" d="M380 349H414"/>
+  <path class="arrow" d="M548 349H572V375H598"/>
+  <path class="arrow" d="M215 391V446H572V409H598"/>
+  <path class="arrow" d="M770 391H810"/>
+  <circle cx="215" cy="391" r="4" fill="#b3cfd9"/>
+  <text class="label" x="106" y="385">Features</text>
+  <text class="detail" x="106" y="411">64 × 16</text>
+  <text class="label amber" x="313" y="343">1 × 1 conv</text>
+  <text class="detail" x="313" y="368">64 scores</text>
+  <text class="label amber" x="481" y="343">Softmax</text>
+  <text class="detail" x="481" y="368">64 weights</text>
+  <text class="detail" x="394" y="430">64 original feature vectors</text>
+  <text class="label" x="684" y="385">Weighted sum</text>
+  <text class="detail" x="684" y="411">16 features</text>
+  <text class="label" x="911" y="385">Linear · 16 → 1</text>
+  <text class="detail" x="911" y="411">Face if logit &gt; cutoff</text>
+</svg>
