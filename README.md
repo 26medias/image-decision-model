@@ -1,5 +1,52 @@
 # Image Decision Model
 
+This project started with a 64×64 face classifier for the ESP32-S3. **Pixel** extends the research to finding multiple faces in a full frame on a desktop CPU. We designed the networks and trained them from random initialization. External models appear here only as published benchmarks.
+
+[Detector benchmarks](#detector-benchmarks) · [Single-face localization](#single-face-localization) · [ESP32 classifier](#esp32-classifier) · [Run the classifier](#try-it-on-cpu)
+
+## Detector benchmarks
+
+At 640×640, Pixel with verification raised WIDER FACE Hard average precision from **30.04% to 66.91%** over our earlier expanded scanner. It averaged **4.77 ms per image** on four CPU threads. YuNet still leads on all three difficulty levels at this input size.
+
+### WIDER FACE validation
+
+We scored all 3,226 validation images. Average precision (AP) measures how well the detector finds and ranks faces across confidence thresholds. A box must overlap a labeled face by at least 0.50 intersection over union. Each face counts once. The Easy, Medium and Hard subsets contain 7,211, 13,319 and 31,958 eligible faces respectively.
+
+| Detector | Input | Easy AP | Medium AP | Hard AP | Mean CPU | p95 CPU | ONNX size |
+|---|---|---:|---:|---:|---:|---:|---:|
+| [Partial + Deep, expanded](results/wider.csv) | 640 long edge | 72.46% | 59.75% | 30.04% | — | — | — |
+| [Pixel Fast](results/pixel-wider.csv) | 640×640 | 77.36% | 74.10% | 64.13% | 2.76 ms | 4.32 ms | 0.612 MB |
+| Pixel Verified | 640×640 | 78.86% | 76.22% | 66.91% | 4.77 ms | 8.29 ms | 0.824 MB |
+| Pixel Packed | 960×960 | 79.15% | 77.19% | 71.16% | 8.47 ms | 16.36 ms | 0.824 MB |
+| [YuNet, Wu et al. Table 1](https://link.springer.com/article/10.1007/s11633-023-1423-y#Tab1) | 640×640 | 89.90% | 86.90% | 69.10% | 11.30 ms | — | — |
+| [YuNet, OpenCV Zoo tools/eval](https://github.com/opencv/opencv_zoo/blob/main/models/face_detection_yunet/README.md) | Zoo evaluation | 88.44% | 86.56% | 75.03% | — | — | — |
+| [SCRFD-2.5GF, InsightFace](https://github.com/deepinsight/insightface/blob/master/detection/scrfd/README.md#performance) | VGA | 93.78% | 92.16% | 77.87% | — | — | — |
+
+**How to compare the numbers.** Pixel ran on an i9-14900K with ONNX Runtime. Timing starts with a decoded grayscale frame and includes resizing, inference, duplicate suppression, optional verification and mapping boxes back to the source. It excludes file decoding, tracking and display. The YuNet paper used an i7-12700K. The published rows use different evaluation setups, so these measurements cannot establish a head-to-head speed win. Dashes indicate missing or noncomparable measurements.
+
+**What changed.** Pixel Fast predicts boxes on four grids in one network. Verified adds a second network that checks up to 80 candidate crops and adjusts their boxes. Packed also uses spare padding for a smaller view of the scene when it fits. Its 960×960 input has 2.25 times the pixels of 640×640. It exceeds the paper's 640×640 Hard score but trails the OpenCV Zoo result. Sizes count all ONNX files needed by each mode in decimal MB.
+
+Pixel trained on 11,611 [WIDER FACE](https://mmlab.ie.cuhk.edu.hk/projects/WIDERFace/) training images and sampled additional photos from a pool of 26,194 [Open Images](https://storage.googleapis.com/openimages/web/download_v5.html) training images. The verifier learned from 516,435 crops proposed by our own detector and labeled against human annotations. No pretrained weights were used for data selection, labeling, training, inference or evaluation.
+
+### Single-face localization
+
+For a camera that follows one face, the earlier **Partial** scanner still performs best on our Open Images test. It missed the 85% localization target by **10 photos** while meeting the 1.5% false-trigger limit.
+
+| Detector | Face detected | Face located | False triggers |
+|---|---:|---:|---:|
+| [Joint add](results/partial.csv) | 84.93% | 83.73% | 0.93% |
+| Partial | 85.47% | 84.33% | 1.00% |
+| Partial + Deep | 85.27% | 84.07% | 0.93% |
+| [Pixel Fast](results/pixel-open.csv) | 67.60% | 66.20% | 1.67% |
+| Pixel Verified | 74.33% | 72.80% | 1.40% |
+| Pixel Packed | 69.60% | 68.53% | 1.07% |
+
+Each model uses a fixed cutoff calibrated separately on 750 negative images. On 1,500 positive test photos, **detected** means the highest score cleared the cutoff. **Located** also requires the predicted center to fall inside a labeled face. False triggers count detections on 1,500 explicitly labeled no-face photos. These tests and WIDER validation have been reused during development.
+
+In the CSVs, Fast is `mixed-45`, Verified is `mixed-45+check20`, and Packed uses that same pair with `packed=True` at 960. Use the four-thread rows for timing and the `main` rows for localization. The [full WIDER results](results/pixel-wider.csv) include two-thread runs and intermediate checkpoints.
+
+## ESP32 classifier
+
 **Can one learned query tell whether a 64×64 image contains a face?** A small convolutional network turns the image into a grid of feature vectors. A single query learns how much each location should contribute to the answer. The output is one label per frame, `Face` or `None`. It doesn't identify people, count faces or draw boxes.
 
 - **Architecture.** Replacing average pooling with a learned query added 16 weights and raised mean crop accuracy from 85.88% to 86.68% across three seeds.
