@@ -13,11 +13,7 @@
 
 Pixel processes a grayscale frame with four convolutional stages. Each stage halves the resolution and uses residual blocks to refine its features. This gives prediction points spaced 4, 8, 16 and 32 pixels apart. A [feature pyramid](https://openaccess.thecvf.com/content_cvpr_2017/papers/Lin_Feature_Pyramid_Networks_CVPR_2017_paper.pdf) combines coarse scene context with finer spatial detail. At 640×640, the four prediction grids measure 160×160, 80×80, 40×40 and 20×20.
 
-Each grid cell predicts a face score, two center offsets, width, height and a box quality estimate. Pixel combines the face and quality scores to rank candidates and suppresses overlapping duplicates. All three benchmark modes share the same 149,168-parameter detector.
-
-- **Fast** returns the detector's boxes directly.
-- **Verified** adds a 52,585-parameter network that checks up to 80 candidate crops at 40×40 pixels and adjusts their scores and boxes.
-- **Packed** also places a smaller copy of the frame in unused padding when it fits. Both views share one detector pass. The verifier checks candidates against the larger view.
+Each grid cell predicts a face score, two center offsets, width, height and a box quality estimate. Pixel combines the face and quality scores to rank candidates and suppresses overlapping duplicates. See [WIDER FACE validation](#wider-face-validation) for the three ways we ran Pixel.
 
 The public repository includes [Pixel benchmark results](results/pixel-wider.csv). Pixel's implementation and trained weights remain local. The [CPU examples](#try-it-on-cpu) and [training instructions](#reproduce-the-experiments) below cover the original classifier.
 
@@ -28,6 +24,15 @@ At 640×640, Pixel with verification raised WIDER FACE Hard average precision fr
 ### WIDER FACE validation
 
 We scored all 3,226 validation images. Average precision (AP) measures how well the detector finds and ranks faces across confidence thresholds. A box must overlap a labeled face by at least 0.50 intersection over union. Each face counts once. The Easy, Medium and Hard subsets contain 7,211, 13,319 and 31,958 eligible faces respectively.
+
+**What the four project rows mean**
+
+The first row is our earlier scanner. The other three use the same 149,168-parameter Pixel detector with different settings at inference time.
+
+- **Partial + Deep, expanded** scans the image at several sizes and checks candidate boxes with two networks. “Partial” refers to training on partly hidden faces. “Deep” is the second verifier, which also received that training. “Expanded” raises the candidate limit from 6 to 64 per image so the scanner can check more faces in crowds.
+- **Pixel Fast** runs the detector once at 640×640 and returns boxes after removing duplicates. It skips the separate crop check.
+- **Pixel Verified** runs Fast, then checks up to 80 of its highest-scoring boxes. A second network with 52,585 parameters examines a 40×40 crop around each candidate and adjusts its score and box.
+- **Pixel Packed** uses the same two networks as Verified. At 960×960, it fits a smaller copy of the scene into unused padding when space allows. The detector sees both scales in one pass, then the verifier checks the merged candidates against the larger view.
 
 | Detector | Input | Easy AP | Medium AP | Hard AP | Mean CPU | p95 CPU | ONNX size |
 |---|---|---:|---:|---:|---:|---:|---:|
@@ -41,13 +46,15 @@ We scored all 3,226 validation images. Average precision (AP) measures how well 
 
 **How to compare the numbers.** Pixel ran on an i9-14900K with ONNX Runtime. Timing starts with a decoded grayscale frame and includes resizing, inference, duplicate suppression, optional verification and mapping boxes back to the source. It excludes file decoding, tracking and display. The YuNet paper used an i7-12700K. The published rows use different evaluation setups, so these measurements cannot establish a head-to-head speed win. Dashes indicate missing or noncomparable measurements.
 
-Pixel Packed processes 2.25 times as many pixels at 960×960 as Verified does at 640×640. Its Hard AP exceeds the YuNet paper's 640×640 result but trails the OpenCV Zoo result. Sizes count all ONNX files needed by each mode in decimal MB.
+Pixel Packed processes 2.25 times as many pixels as Verified in this table. Its Hard AP exceeds the YuNet paper's 640×640 result but trails the OpenCV Zoo result. To isolate the effect of packing, compare the [two 960×960 runs](results/pixel-wider.csv) with four threads and the verifier enabled. Sizes count all ONNX files needed by each mode in decimal MB.
 
 Pixel trained on 11,611 [WIDER FACE](https://mmlab.ie.cuhk.edu.hk/projects/WIDERFace/) training images and sampled additional photos from a pool of 26,194 [Open Images](https://storage.googleapis.com/openimages/web/download_v5.html) training images. The verifier learned from 516,435 crops proposed by our own detector and labeled against human annotations. No pretrained weights were used for data selection, labeling, training, inference or evaluation.
 
 ### Single-face localization
 
 For a camera that follows one face, the earlier **Partial** scanner still performs best on our Open Images test. It missed the 85% localization target by **10 photos** while meeting the 1.5% false-trigger limit.
+
+**Joint add** combines a general face detector with a small-face detector. **Partial** continues training the general detector and the first verifier on partially hidden faces. **Partial + Deep** gives the second verifier the same training. Here the scanner returns one location per photo. The expanded 64-candidate setting applies only to WIDER FACE. The [three Pixel modes](#wider-face-validation) use the detector and verifier settings described above.
 
 | Detector | Face detected | Face located | False triggers |
 |---|---:|---:|---:|
