@@ -1,8 +1,25 @@
 # Image Decision Model
 
-This project started with a 64×64 face classifier for the ESP32-S3. **Pixel** extends the research to finding multiple faces in a full frame on a desktop CPU. We designed the networks and trained them from random initialization. External models appear here only as published benchmarks.
+**Pixel** finds faces in a full frame on a desktop CPU. **Base Q1**, the original ESP32-S3 classifier, predicts whether a 64×64 crop contains a face. We designed and trained both models from random initialization.
 
-[Detector benchmarks](#detector-benchmarks) · [Single-face localization](#single-face-localization) · [ESP32 classifier](#esp32-classifier) · [Run the classifier](#try-it-on-cpu)
+| Model | How it uses spatial information | Output |
+|---|---|---|
+| [Pixel detector](#pixel-architecture) | Predicts boxes on four grids without learned-query pooling. | Zero or more face boxes with confidence scores |
+| [Base Q1 classifier](#esp32-classifier) | One learned query weights the 64 locations on an 8×8 grid and pools them into one vector. | One label per crop, `Face` or `None` |
+
+[Detector benchmarks](#detector-benchmarks) · [Single-face localization](#single-face-localization) · [Run the classifier](#try-it-on-cpu) · [ESP32-S3 test](#esp32-s3-inference-test)
+
+## Pixel architecture
+
+Pixel processes a grayscale frame with four convolutional stages. Each stage halves the resolution and uses residual blocks to refine its features. This gives prediction points spaced 4, 8, 16 and 32 pixels apart. A [feature pyramid](https://openaccess.thecvf.com/content_cvpr_2017/papers/Lin_Feature_Pyramid_Networks_CVPR_2017_paper.pdf) combines coarse scene context with finer spatial detail. At 640×640, the four prediction grids measure 160×160, 80×80, 40×40 and 20×20.
+
+Each grid cell predicts a face score, two center offsets, width, height and a box quality estimate. Pixel combines the face and quality scores to rank candidates and suppresses overlapping duplicates. All three benchmark modes share the same 149,168-parameter detector.
+
+- **Fast** returns the detector's boxes directly.
+- **Verified** adds a 52,585-parameter network that checks up to 80 candidate crops at 40×40 pixels and adjusts their scores and boxes.
+- **Packed** also places a smaller copy of the frame in unused padding when it fits. Both views share one detector pass. The verifier checks candidates against the larger view.
+
+The public repository includes [Pixel benchmark results](results/pixel-wider.csv). Pixel's implementation and trained weights remain local. The [CPU examples](#try-it-on-cpu) and [training instructions](#reproduce-the-experiments) below cover the original classifier.
 
 ## Detector benchmarks
 
@@ -24,7 +41,7 @@ We scored all 3,226 validation images. Average precision (AP) measures how well 
 
 **How to compare the numbers.** Pixel ran on an i9-14900K with ONNX Runtime. Timing starts with a decoded grayscale frame and includes resizing, inference, duplicate suppression, optional verification and mapping boxes back to the source. It excludes file decoding, tracking and display. The YuNet paper used an i7-12700K. The published rows use different evaluation setups, so these measurements cannot establish a head-to-head speed win. Dashes indicate missing or noncomparable measurements.
 
-**What changed.** Pixel Fast predicts boxes on four grids in one network. Verified adds a second network that checks up to 80 candidate crops and adjusts their boxes. Packed also uses spare padding for a smaller view of the scene when it fits. Its 960×960 input has 2.25 times the pixels of 640×640. It exceeds the paper's 640×640 Hard score but trails the OpenCV Zoo result. Sizes count all ONNX files needed by each mode in decimal MB.
+Pixel Packed processes 2.25 times as many pixels at 960×960 as Verified does at 640×640. Its Hard AP exceeds the YuNet paper's 640×640 result but trails the OpenCV Zoo result. Sizes count all ONNX files needed by each mode in decimal MB.
 
 Pixel trained on 11,611 [WIDER FACE](https://mmlab.ie.cuhk.edu.hk/projects/WIDERFace/) training images and sampled additional photos from a pool of 26,194 [Open Images](https://storage.googleapis.com/openimages/web/download_v5.html) training images. The verifier learned from 516,435 crops proposed by our own detector and labeled against human annotations. No pretrained weights were used for data selection, labeling, training, inference or evaluation.
 
@@ -47,19 +64,19 @@ In the CSVs, Fast is `mixed-45`, Verified is `mixed-45+check20`, and Packed uses
 
 ## ESP32 classifier
 
-**Can one learned query tell whether a 64×64 image contains a face?** A small convolutional network turns the image into a grid of feature vectors. A single query learns how much each location should contribute to the answer. The output is one label per frame, `Face` or `None`. It doesn't identify people, count faces or draw boxes.
+**Base Q1** learns how much each location should contribute to a single face-presence decision. The attention map shows where the classifier found evidence. It cannot count faces or draw bounding boxes.
 
 - **Architecture.** Replacing average pooling with a learned query added 16 weights and raised mean crop accuracy from 85.88% to 86.68% across three seeds.
 - **Hardware.** The 6,977-byte base model ran in a median **29.75 ms** on an ESP32-S3. All 32 USB test predictions matched Python. The camera sensor is still offline.
 - **Limit.** The smallest model fits in **965 bytes** and scored 81.10% on balanced crops. Even the base model caught only 11.05% of positive full scenes at its stored thresholds.
 
-[Architecture](#architecture) · [Run on CPU](#try-it-on-cpu) · [Inspect a decision](#inspect-a-decision) · [Experiments](#experiments) · [ESP32-S3 test](#esp32-s3-inference-test) · [Training](#reproduce-the-experiments) · [Journal](JOURNAL.md)
+[Base Q1 architecture](#base-q1-architecture) · [Run on CPU](#try-it-on-cpu) · [Inspect a decision](#inspect-a-decision) · [Experiments](#experiments) · [ESP32-S3 test](#esp32-s3-inference-test) · [Training](#reproduce-the-experiments) · [Journal](JOURNAL.md)
 
-## Architecture
+## Base Q1 architecture
 
 ![Base Q1 architecture. Five convolution blocks produce an 8 by 8 grid of 16-channel vectors. A scoring branch computes 64 softmax weights. The second branch supplies the original vectors for a weighted sum and a linear classifier.](examples/architecture.svg)
 
-The [PyTorch model](model.py) borrows one idea from the Perceiver. A small set of learned queries summarizes many input locations. Here a convolutional encoder extracts local features, then a single query pools them in one pass. There is no latent transformer or pairwise attention between locations. In `base-q1-17`, `base` names the channel widths, `q1` means one query and `17` is the training seed.
+The [Base Q1 classifier](model.py) borrows one idea from the Perceiver. A small set of learned queries summarizes many input locations. Here a convolutional encoder extracts local features, then a single query pools them in one pass. There is no latent transformer or pairwise attention between locations. In `base-q1-17`, `base` names the channel widths, `q1` means one query and `17` is the training seed.
 
 ### From pixels to 64 feature vectors
 
@@ -98,7 +115,7 @@ Why is a 1×1 convolution enough? With a fixed learned query $u$ and a linear ke
 
 ## Try it on CPU
 
-The repository includes [nine packed models](models/) and two synthetic examples. No dataset, camera or GPU is needed. From the repository root on Linux with Python 3.12, run the following commands.
+For the original classifier, the repository includes [nine packed models](models/) and two synthetic examples. No dataset, camera or GPU is needed. From the repository root on Linux with Python 3.12, run the following commands.
 
 ```bash
 python3.12 -m venv .venv
@@ -161,6 +178,8 @@ workbench (2, 4) 12.32% uniform=-2.61 learned=-0.68 None
 At the stored cutoff of 2.7435, uniform pooling would miss the portrait. This intervention shows what the trained query does for these two images. To compare architectures fairly, we also trained each pooling method from scratch.
 
 ## Experiments
+
+These experiments compare pooling methods and model sizes for the 64×64 classifier. Pixel’s full-frame results are in the [detector benchmarks](#detector-benchmarks).
 
 ### Does attention earn its cost?
 
